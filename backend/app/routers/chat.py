@@ -1,0 +1,95 @@
+import uuid
+
+import structlog
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+
+from app.models.schemas import (
+    ChatHistoryEntry,
+    ChatHistoryResponse,
+    ChatRequest,
+    SourceChunk,
+)
+from app.services.embeddings import embed_query
+from app.services.llm import rag_chat
+from app.services.vectorstore import search
+
+router = APIRouter(tags=["chat"])
+logger = structlog.get_logger()
+
+_conversations: dict[str, list[dict]] = {}
+
+
+@router.post("/chat")
+async def chat(request: ChatRequest):
+    conversation_id = request.conversation_id or str(uuid.uuid4())
+
+    if conversation_id not in _conversations:
+        _conversations[conversation_id] = []
+
+    history = _conversations[conversation_id]
+    query_embedding = await embed_query(request.query)
+    sources = search(
+        query_embedding,
+        document_ids=request.document_ids,
+    )
+
+    if not sources:
+        return {
+            "answer": "I don't have any relevant documents to answer your question. Please upload some PDFs first.",
+            "sources": [],
+            "conversation_id": conversation_id,
+        }
+
+    async def stream_with_tracking():
+        full_answer = ""
+        async for token in rag_chat(
+            request.query,
+            history,
+            request.document_ids,
+            query_embedding,
+        ):
+            full_answer += token
+            yield token
+        _conversations[conversation_id].append({"role": "user", "content": request.query})
+        _conversations[conversation_id].append({"role": "assistant", "content": full_answer})
+
+    return StreamingResponse(
+        stream_with_tracking(),
+        media_type="text/plain",
+        headers={"X-Conversation-Id": conversation_id, "X-Sources": _sources_header(sources)},
+    )
+
+
+def _sources_header(sources: list[dict]) -> str:
+    import json
+    return json.dumps(sources)
+
+
+@router.get("/chat/{conversation_id}/history", response_model=ChatHistoryResponse)
+async def chat_history(conversation_id: str):
+    history = _conversations.get(conversation_id, [])
+    entries = [
+        ChatHistoryEntry(role=h["role"], content=h["content"])
+        for h in history
+    ]
+    return ChatHistoryResponse(conversation_id=conversation_id, history=entries)
+
+
+@router.get("/chat/{conversation_id}/sources")
+async def chat_sources(conversation_id: str):
+    """Return the sources from the last assistant response."""
+    history = _conversations.get(conversation_id, [])
+    if not history:
+        return {"sources": []}
+    last_user_msg = None
+    for h in reversed(history):
+        if h["role"] == "user":
+            last_user_msg = h["content"]
+            break
+    if not last_user_msg:
+        return {"sources": []}
+
+    query_embedding = await embed_query(last_user_msg)
+    sources = search(query_embedding)
+    return {"sources": sources}
