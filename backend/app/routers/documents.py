@@ -1,7 +1,7 @@
 import uuid as uuid_lib
 
 import structlog
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -65,6 +65,7 @@ async def _process_document(document_id: str, s3_key: str, filename: str):
 
 @router.post("/presign", response_model=PresignResponse)
 async def presign_upload(
+    request: Request,
     filename: str,
     user=Depends(current_active_user),
     db: AsyncSession = Depends(get_db),

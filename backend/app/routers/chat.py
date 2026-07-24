@@ -1,7 +1,7 @@
 import uuid
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
 from app.auth import current_active_user
@@ -22,17 +22,17 @@ _conversations: dict[str, list[dict]] = {}
 
 
 @router.post("/chat")
-async def chat(request: ChatRequest, user=Depends(current_active_user)):
-    conversation_id = request.conversation_id or str(uuid.uuid4())
+async def chat(request: Request, body: ChatRequest, user=Depends(current_active_user)):
+    conversation_id = body.conversation_id or str(uuid.uuid4())
 
     if conversation_id not in _conversations:
         _conversations[conversation_id] = []
 
     history = _conversations[conversation_id]
-    query_embedding = await embed_query(request.query)
+    query_embedding = await embed_query(body.query)
     sources = search(
         query_embedding,
-        document_ids=request.document_ids,
+        document_ids=body.document_ids,
     )
 
     if not sources:
@@ -45,14 +45,14 @@ async def chat(request: ChatRequest, user=Depends(current_active_user)):
     async def stream_with_tracking():
         full_answer = ""
         async for token in rag_chat(
-            request.query,
+            body.query,
             history,
-            request.document_ids,
+            body.document_ids,
             query_embedding,
         ):
             full_answer += token
             yield token
-        _conversations[conversation_id].append({"role": "user", "content": request.query})
+        _conversations[conversation_id].append({"role": "user", "content": body.query})
         _conversations[conversation_id].append({"role": "assistant", "content": full_answer})
 
     return StreamingResponse(
