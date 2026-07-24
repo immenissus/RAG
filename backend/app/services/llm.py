@@ -1,22 +1,11 @@
-import json
 from typing import AsyncGenerator
 
-import openai
+import litellm
 
 from app.config import settings
 from app.services.vectorstore import search
 
-_client: openai.AsyncOpenAI | None = None
-
-
-def _get_client() -> openai.AsyncOpenAI:
-    global _client
-    if _client is None:
-        _client = openai.AsyncOpenAI(
-            api_key=settings.openrouter_api_key,
-            base_url="https://openrouter.ai/api/v1",
-        )
-    return _client
+litellm.api_key = settings.openai_api_key
 
 
 def _build_sources_text(sources: list[dict]) -> str:
@@ -57,10 +46,9 @@ async def rag_chat(
 
     sources = search(query_embedding, document_ids=document_ids)
     messages = _build_messages(query, sources, history)
-    client = _get_client()
 
-    stream = await client.chat.completions.create(
-        model=settings.openrouter_model,
+    stream = await litellm.acompletion(
+        model=settings.llm_model,
         messages=messages,
         stream=True,
     )

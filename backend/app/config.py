@@ -7,10 +7,12 @@ class Settings(BaseSettings):
     llm_provider: str = "openrouter"
     openrouter_api_key: str = ""
     openrouter_model: str = "openai/gpt-4o-mini"
+    llm_model: str = "openrouter/openai/gpt-4o-mini"
 
     embedding_provider: str = "openai"
     openai_api_key: str = ""
     openai_embedding_model: str = "text-embedding-3-small"
+    embedding_model: str = "openai/text-embedding-3-small"
     embedding_dim: int = 768
 
     qdrant_url: str = "http://qdrant:6333"
