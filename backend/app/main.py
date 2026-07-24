@@ -1,11 +1,14 @@
+import uuid
 from contextlib import asynccontextmanager
 
 import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.auth import fastapi_users, jwt_authentication
 from app.config import settings
 from app.database import create_tables
+from app.models.user import User
 from app.routers import chat, documents, health
 
 structlog.configure(
@@ -30,6 +33,27 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+)
+
+app.include_router(
+    fastapi_users.get_auth_router(jwt_authentication),
+    prefix="/auth/jwt",
+    tags=["auth"],
+)
+app.include_router(
+    fastapi_users.get_register_router(User, uuid.UUID),
+    prefix="/auth",
+    tags=["auth"],
+)
+app.include_router(
+    fastapi_users.get_reset_password_router(),
+    prefix="/auth",
+    tags=["auth"],
+)
+app.include_router(
+    fastapi_users.get_verify_router(User),
+    prefix="/auth",
+    tags=["auth"],
 )
 
 app.include_router(health.router)

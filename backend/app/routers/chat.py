@@ -1,9 +1,10 @@
 import uuid
 
 import structlog
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 
+from app.auth import current_active_user
 from app.models.schemas import (
     ChatHistoryEntry,
     ChatHistoryResponse,
@@ -21,7 +22,7 @@ _conversations: dict[str, list[dict]] = {}
 
 
 @router.post("/chat")
-async def chat(request: ChatRequest):
+async def chat(request: ChatRequest, user=Depends(current_active_user)):
     conversation_id = request.conversation_id or str(uuid.uuid4())
 
     if conversation_id not in _conversations:
@@ -67,7 +68,7 @@ def _sources_header(sources: list[dict]) -> str:
 
 
 @router.get("/chat/{conversation_id}/history", response_model=ChatHistoryResponse)
-async def chat_history(conversation_id: str):
+async def chat_history(conversation_id: str, user=Depends(current_active_user)):
     history = _conversations.get(conversation_id, [])
     entries = [
         ChatHistoryEntry(role=h["role"], content=h["content"])
@@ -77,7 +78,7 @@ async def chat_history(conversation_id: str):
 
 
 @router.get("/chat/{conversation_id}/sources")
-async def chat_sources(conversation_id: str):
+async def chat_sources(conversation_id: str, user=Depends(current_active_user)):
     """Return the sources from the last assistant response."""
     history = _conversations.get(conversation_id, [])
     if not history:

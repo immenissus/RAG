@@ -1,6 +1,8 @@
 import structlog
-from fastapi import APIRouter, BackgroundTasks, File, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
+from fastapi_users import UUIDIDMixin
 
+from app.auth import current_active_user
 from app.config import settings
 from app.models.schemas import DocumentResponse
 from app.services.embeddings import embed_texts
@@ -35,6 +37,7 @@ async def _process_document(document_id: str, file_content: bytes, filename: str
 async def upload_documents(
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(...),
+    user=Depends(current_active_user),
 ):
     if len(files) > settings.max_files_per_upload:
         raise HTTPException(400, f"Max {settings.max_files_per_upload} files per upload")
@@ -54,6 +57,7 @@ async def upload_documents(
             "filename": file.filename,
             "status": "processing",
             "path": path,
+            "owner_id": str(user.id),
         }
         background_tasks.add_task(_process_document, document_id, content, file.filename)
         results.append(DocumentResponse(id=document_id, filename=file.filename))
@@ -62,18 +66,21 @@ async def upload_documents(
 
 
 @router.get("", response_model=list[DocumentResponse])
-async def list_documents():
+async def list_documents(user=Depends(current_active_user)):
     return [
         DocumentResponse(**doc)
         for doc in _documents.values()
+        if doc.get("owner_id") == str(user.id)
     ]
 
 
 @router.delete("/{document_id}")
-async def delete_doc(document_id: str):
+async def delete_doc(document_id: str, user=Depends(current_active_user)):
     doc = _documents.get(document_id)
     if not doc:
         raise HTTPException(404, "Document not found")
+    if doc.get("owner_id") != str(user.id):
+        raise HTTPException(403, "Not authorized")
     delete_document(document_id)
     delete_file(doc["path"])
     del _documents[document_id]
