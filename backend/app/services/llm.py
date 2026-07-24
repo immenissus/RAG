@@ -1,11 +1,14 @@
+import logging
 from typing import AsyncGenerator
 
 import litellm
 
 from app.config import settings
+from app.exceptions import LLMError, VectorStoreError
 from app.services.vectorstore import search
 
 litellm.api_key = settings.openai_api_key
+logger = logging.getLogger(__name__)
 
 
 def _build_sources_text(sources: list[dict]) -> str:
@@ -44,14 +47,27 @@ async def rag_chat(
         from app.services.embeddings import embed_query
         query_embedding = await embed_query(query)
 
-    sources = search(query_embedding, document_ids=document_ids)
+    try:
+        sources = search(query_embedding, document_ids=document_ids)
+    except Exception as e:
+        logger.error("rag_chat_search_failed query=%s error=%s", query[:100], str(e), exc_info=True)
+        raise VectorStoreError(detail=str(e)) from e
+
     messages = _build_messages(query, sources, history)
 
-    stream = await litellm.acompletion(
-        model=settings.llm_model,
-        messages=messages,
-        stream=True,
-    )
-    async for chunk in stream:
-        if chunk.choices and chunk.choices[0].delta.content:
-            yield chunk.choices[0].delta.content
+    try:
+        logger.info("llm_request model=%s messages=%d", settings.llm_model, len(messages))
+        stream = await litellm.acompletion(
+            model=settings.llm_model,
+            messages=messages,
+            stream=True,
+        )
+        async for chunk in stream:
+            if chunk.choices and chunk.choices[0].delta.content:
+                yield chunk.choices[0].delta.content
+        logger.info("llm_request_completed model=%s", settings.llm_model)
+    except LLMError:
+        raise
+    except Exception as e:
+        logger.error("llm_request_failed model=%s error=%s", settings.llm_model, str(e), exc_info=True)
+        raise LLMError(detail=f"Failed to get response from LLM: {str(e)}") from e

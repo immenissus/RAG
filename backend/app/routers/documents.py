@@ -15,6 +15,15 @@ from app.crud.documents import (
     update_document_status,
 )
 from app.database import async_session, get_db
+from app.exceptions import (
+    AppError,
+    DocumentAccessDeniedError,
+    DocumentNotFoundError,
+    EmbeddingError,
+    PDFProcessingError,
+    StorageError,
+    VectorStoreError,
+)
 from app.models.document import DocumentStatus
 from app.models.schemas import DocumentResponse
 from app.services.s3 import generate_presigned_upload_url
@@ -49,6 +58,7 @@ async def _process_document(document_id: str, s3_key: str, filename: str):
         if not chunks:
             async with async_session() as db:
                 await update_document_status(db, document_id, DocumentStatus.failed)
+            logger.warning("document_no_chunks document_id=%s filename=%s", document_id, filename)
             return
         texts = [c.text for c in chunks]
         embeddings = await embed_texts(texts)
@@ -56,11 +66,15 @@ async def _process_document(document_id: str, s3_key: str, filename: str):
         page_count = len(set(c.page_number for c in chunks))
         async with async_session() as db:
             await update_document_status(db, document_id, DocumentStatus.ready, page_count=page_count)
-        logger.info("document_indexed document_id=%s chunks=%d", document_id, len(chunks))
-    except Exception as e:
+        logger.info("document_indexed document_id=%s chunks=%d pages=%d", document_id, len(chunks), page_count)
+    except (StorageError, PDFProcessingError, EmbeddingError, VectorStoreError) as e:
+        logger.error("document_processing_failed document_id=%s error=%s", document_id, str(e), exc_info=True)
         async with async_session() as db:
             await update_document_status(db, document_id, DocumentStatus.failed)
-        logger.error("document_processing_failed document_id=%s error=%s", document_id, str(e))
+    except Exception as e:
+        logger.error("document_processing_unexpected document_id=%s error=%s", document_id, str(e), exc_info=True)
+        async with async_session() as db:
+            await update_document_status(db, document_id, DocumentStatus.failed)
 
 
 @router.post("/presign", response_model=PresignResponse)
@@ -73,7 +87,11 @@ async def presign_upload(
     if not filename.lower().endswith(".pdf"):
         raise HTTPException(400, "Only PDF files are accepted")
 
-    s3_key, presigned_url = generate_presigned_upload_url(filename)
+    try:
+        s3_key, presigned_url = generate_presigned_upload_url(filename)
+    except StorageError as e:
+        raise AppError(message="Failed to generate upload URL", status_code=502, detail=e.detail) from e
+
     doc = await create_document(
         db,
         owner_id=user.id,
@@ -96,10 +114,12 @@ async def complete_upload(
     db: AsyncSession = Depends(get_db),
 ):
     doc = await get_document(db, uuid_lib.UUID(document_id))
-    if not doc or doc.owner_id != user.id:
-        raise HTTPException(404, "Document not found")
+    if not doc:
+        raise DocumentNotFoundError()
+    if doc.owner_id != user.id:
+        raise DocumentAccessDeniedError()
     if doc.status != DocumentStatus.uploading:
-        raise HTTPException(400, f"Document is already {doc.status.value}")
+        raise AppError(message=f"Document is already {doc.status.value}", status_code=400)
 
     await update_document_status(db, doc.id, DocumentStatus.processing, page_count=body.page_count)
     background_tasks.add_task(_process_document, str(doc.id), doc.s3_key, doc.filename)
@@ -131,8 +151,10 @@ async def get_document_status(
     db: AsyncSession = Depends(get_db),
 ):
     doc = await get_document(db, uuid_lib.UUID(document_id))
-    if not doc or doc.owner_id != user.id:
-        raise HTTPException(404, "Document not found")
+    if not doc:
+        raise DocumentNotFoundError()
+    if doc.owner_id != user.id:
+        raise DocumentAccessDeniedError()
     return DocumentResponse(id=str(doc.id), filename=doc.filename, status=doc.status.value, created_at=doc.created_at.isoformat())
 
 
@@ -143,9 +165,14 @@ async def delete_doc(
     db: AsyncSession = Depends(get_db),
 ):
     doc = await get_document(db, uuid_lib.UUID(document_id))
-    if not doc or doc.owner_id != user.id:
-        raise HTTPException(404, "Document not found")
-    delete_from_vectorstore(document_id)
+    if not doc:
+        raise DocumentNotFoundError()
+    if doc.owner_id != user.id:
+        raise DocumentAccessDeniedError()
+    try:
+        delete_from_vectorstore(document_id)
+    except VectorStoreError as e:
+        logger.warning("delete_vectorstore_failed document_id=%s error=%s", document_id, str(e))
     await delete_document(db, doc.id)
     return {"status": "deleted"}
 
