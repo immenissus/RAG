@@ -3,7 +3,11 @@ from collections.abc import AsyncGenerator
 
 from fastapi import Depends
 from fastapi_users import FastAPIUsers, UUIDIDMixin
-from fastapi_users.authentication import JWTAuthentication
+from fastapi_users.authentication import (
+    AuthenticationBackend,
+    BearerTransport,
+    JWTStrategy,
+)
 from fastapi_users.db import SQLAlchemyUserDatabase
 from fastapi_users.manager import BaseUserManager
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -12,7 +16,18 @@ from app.config import settings
 from app.database import get_db
 from app.models.user import User
 
-jwt_authentication = JWTAuthentication(secret=settings.jwt_secret, lifetime_seconds=3600)
+bearer_transport = BearerTransport(tokenUrl="auth/jwt/login")
+
+
+def get_jwt_strategy() -> JWTStrategy:
+    return JWTStrategy(secret=settings.jwt_secret, lifetime_seconds=3600)
+
+
+jwt_authentication = AuthenticationBackend(
+    name="jwt",
+    transport=bearer_transport,
+    get_strategy=get_jwt_strategy,
+)
 
 
 class UserManager(UUIDIDMixin, BaseUserManager[User, uuid.UUID]):
