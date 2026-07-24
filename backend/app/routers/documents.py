@@ -1,35 +1,49 @@
 import structlog
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, UploadFile
-from fastapi_users import UUIDIDMixin
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import current_active_user
 from app.config import settings
+from app.crud.documents import (
+    create_document,
+    delete_document,
+    get_document,
+    list_documents_by_owner,
+    update_document_status,
+)
+from app.database import async_session, get_db
+from app.models.document import DocumentStatus
 from app.models.schemas import DocumentResponse
 from app.services.embeddings import embed_texts
 from app.services.pdf import chunk_pdf
 from app.services.storage import delete_file, save_file
-from app.services.vectorstore import delete_document, upsert_chunks
+from app.services.vectorstore import (
+    delete_document as delete_from_vectorstore,
+    upsert_chunks,
+)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 logger = structlog.get_logger()
-
-# In-memory document store (swap for a real DB in production)
-_documents: dict[str, dict] = {}
 
 
 async def _process_document(document_id: str, file_content: bytes, filename: str):
     try:
         chunks = chunk_pdf(file_content, document_id, filename)
         if not chunks:
-            _documents[document_id]["status"] = "failed"
+            async with async_session() as db:
+                await update_document_status(db, document_id, DocumentStatus.failed)
             return
         texts = [c.text for c in chunks]
         embeddings = await embed_texts(texts)
         upsert_chunks(chunks, embeddings)
-        _documents[document_id]["status"] = "indexed"
+        async with async_session() as db:
+            await update_document_status(
+                db, document_id, DocumentStatus.ready, page_count=len(set(c.page_number for c in chunks))
+            )
         logger.info("document_indexed", document_id=document_id, chunks=len(chunks))
     except Exception as e:
-        _documents[document_id]["status"] = "failed"
+        async with async_session() as db:
+            await update_document_status(db, document_id, DocumentStatus.failed)
         logger.error("document_processing_failed", document_id=document_id, error=str(e))
 
 
@@ -38,6 +52,7 @@ async def upload_documents(
     background_tasks: BackgroundTasks,
     files: list[UploadFile] = File(...),
     user=Depends(current_active_user),
+    db: AsyncSession = Depends(get_db),
 ):
     if len(files) > settings.max_files_per_upload:
         raise HTTPException(400, f"Max {settings.max_files_per_upload} files per upload")
@@ -52,36 +67,54 @@ async def upload_documents(
             raise HTTPException(400, f"{file.filename}: exceeds {settings.max_file_size_mb}MB limit")
 
         document_id, path = save_file(content, file.filename)
-        _documents[document_id] = {
-            "id": document_id,
-            "filename": file.filename,
-            "status": "processing",
-            "path": path,
-            "owner_id": str(user.id),
-        }
-        background_tasks.add_task(_process_document, document_id, content, file.filename)
-        results.append(DocumentResponse(id=document_id, filename=file.filename))
+        doc = await create_document(
+            db,
+            owner_id=user.id,
+            filename=file.filename,
+            s3_key=path,
+        )
+        background_tasks.add_task(_process_document, str(doc.id), content, file.filename)
+        results.append(DocumentResponse(id=str(doc.id), filename=file.filename, status=doc.status.value))
 
     return results
 
 
 @router.get("", response_model=list[DocumentResponse])
-async def list_documents(user=Depends(current_active_user)):
+async def list_documents(
+    user=Depends(current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    docs = await list_documents_by_owner(db, user.id)
     return [
-        DocumentResponse(**doc)
-        for doc in _documents.values()
-        if doc.get("owner_id") == str(user.id)
+        DocumentResponse(id=str(d.id), filename=d.filename, status=d.status.value, created_at=d.created_at.isoformat())
+        for d in docs
     ]
 
 
-@router.delete("/{document_id}")
-async def delete_doc(document_id: str, user=Depends(current_active_user)):
-    doc = _documents.get(document_id)
-    if not doc:
+@router.get("/{document_id}", response_model=DocumentResponse)
+async def get_document_status(
+    document_id: str,
+    user=Depends(current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    import uuid as uuid_lib
+    doc = await get_document(db, uuid_lib.UUID(document_id))
+    if not doc or doc.owner_id != user.id:
         raise HTTPException(404, "Document not found")
-    if doc.get("owner_id") != str(user.id):
-        raise HTTPException(403, "Not authorized")
-    delete_document(document_id)
-    delete_file(doc["path"])
-    del _documents[document_id]
+    return DocumentResponse(id=str(doc.id), filename=doc.filename, status=doc.status.value, created_at=doc.created_at.isoformat())
+
+
+@router.delete("/{document_id}")
+async def delete_doc(
+    document_id: str,
+    user=Depends(current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    import uuid as uuid_lib
+    doc = await get_document(db, uuid_lib.UUID(document_id))
+    if not doc or doc.owner_id != user.id:
+        raise HTTPException(404, "Document not found")
+    delete_from_vectorstore(document_id)
+    delete_file(doc.s3_key)
+    await delete_document(db, doc.id)
     return {"status": "deleted"}

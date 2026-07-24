@@ -13,6 +13,11 @@ class Base(DeclarativeBase):
     pass
 
 
+# Import models so they register with Base.metadata
+from app.models.document import Document  # noqa: E402, F401
+from app.models.user import User  # noqa: E402, F401
+
+
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
     async with async_session() as session:
         yield session
