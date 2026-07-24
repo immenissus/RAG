@@ -1,6 +1,6 @@
+import logging
 import uuid as uuid_lib
 
-import structlog
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,7 +23,7 @@ from app.services.vectorstore import (
 )
 
 router = APIRouter(prefix="/documents", tags=["documents"])
-logger = structlog.get_logger()
+logger = logging.getLogger(__name__)
 
 
 class PresignResponse(BaseModel):
@@ -56,11 +56,11 @@ async def _process_document(document_id: str, s3_key: str, filename: str):
         page_count = len(set(c.page_number for c in chunks))
         async with async_session() as db:
             await update_document_status(db, document_id, DocumentStatus.ready, page_count=page_count)
-        logger.info("document_indexed", document_id=document_id, chunks=len(chunks))
+        logger.info("document_indexed document_id=%s chunks=%d", document_id, len(chunks))
     except Exception as e:
         async with async_session() as db:
             await update_document_status(db, document_id, DocumentStatus.failed)
-        logger.error("document_processing_failed", document_id=document_id, error=str(e))
+        logger.error("document_processing_failed document_id=%s error=%s", document_id, str(e))
 
 
 @router.post("/presign", response_model=PresignResponse)

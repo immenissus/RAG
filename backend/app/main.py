@@ -1,7 +1,6 @@
 import uuid
 from contextlib import asynccontextmanager
 
-import structlog
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -11,15 +10,11 @@ from slowapi.util import get_remote_address
 from app.auth import fastapi_users, jwt_authentication
 from app.config import settings
 from app.database import create_tables
+from app.logging_config import setup_logging
 from app.models.user import User
 from app.routers import chat, documents, health
 
-structlog.configure(
-    processors=[
-        structlog.processors.TimeStamper(fmt="iso"),
-        structlog.processors.JSONRenderer(),
-    ],
-)
+setup_logging()
 
 limiter = Limiter(key_func=get_remote_address)
 

@@ -1,6 +1,6 @@
+import logging
 import uuid
 
-import structlog
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
@@ -16,7 +16,7 @@ from app.services.llm import rag_chat
 from app.services.vectorstore import search
 
 router = APIRouter(tags=["chat"])
-logger = structlog.get_logger()
+logger = logging.getLogger(__name__)
 
 _conversations: dict[str, list[dict]] = {}
 
