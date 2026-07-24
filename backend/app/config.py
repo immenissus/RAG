@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     qdrant_collection: str = "pdf_chunks"
 
     s3_bucket: str = ""
+    s3_endpoint_url: str = ""
     aws_region: str = "us-east-1"
     storage_backend: str = "local"
     local_storage_path: str = "/data/pdfs"
