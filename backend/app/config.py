@@ -2,6 +2,8 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
+    database_url: str = "postgresql+asyncpg://postgres:postgres@postgres:5432/rag"
+
     llm_provider: str = "openrouter"
     openrouter_api_key: str = ""
     openrouter_model: str = "openai/gpt-4o-mini"
@@ -19,6 +21,8 @@ class Settings(BaseSettings):
     aws_region: str = "us-east-1"
     storage_backend: str = "local"
     local_storage_path: str = "/data/pdfs"
+
+    jwt_secret: str = "change-me-in-production"
 
     max_file_size_mb: int = 25
     max_files_per_upload: int = 20
