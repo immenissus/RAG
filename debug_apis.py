@@ -18,7 +18,10 @@ def load_env(path=".env"):
                     continue
                 if "=" in line:
                     key, _, value = line.partition("=")
-                    env[key.strip()] = value.strip()
+                    val = value.strip()
+                    if len(val) >= 2 and val[0] == val[-1] and val[0] in ('"', "'"):
+                        val = val[1:-1]
+                    env[key.strip()] = val
     return env
 
 BOLD = "\033[1m"

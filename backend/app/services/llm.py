@@ -7,7 +7,6 @@ from app.config import settings
 from app.exceptions import LLMError, VectorStoreError
 from app.services.vectorstore import search
 
-litellm.api_key = settings.openai_api_key
 logger = logging.getLogger(__name__)
 
 
@@ -60,6 +59,8 @@ async def rag_chat(
         stream = await litellm.acompletion(
             model=settings.llm_model,
             messages=messages,
+            api_key=settings.openrouter_api_key,
+            api_base="https://openrouter.ai/api/v1",
             stream=True,
         )
         async for chunk in stream:

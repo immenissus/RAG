@@ -11,7 +11,13 @@ logger = logging.getLogger(__name__)
 
 
 def get_s3_client():
-    kwargs = {"region_name": settings.aws_region}
+    kwargs = {
+        "region_name": settings.aws_region,
+    }
+    if settings.aws_access_key_id:
+        kwargs["aws_access_key_id"] = settings.aws_access_key_id
+    if settings.aws_secret_access_key:
+        kwargs["aws_secret_access_key"] = settings.aws_secret_access_key
     if settings.s3_endpoint_url:
         kwargs["endpoint_url"] = settings.s3_endpoint_url
     return boto3.client("s3", config=Config(signature_version="s3v4"), **kwargs)
