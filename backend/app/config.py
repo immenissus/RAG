@@ -10,8 +10,8 @@ class Settings(BaseSettings):
     openrouter_model: str = "openai/gpt-4o-mini"
 
     embedding_provider: str = "gemini"
-    openai_api_key: str = ""
-    openai_embedding_model: str = "gemini-embedding-001"
+    gemini_api_key: str = ""
+    gemini_embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 3072
 
     qdrant_url: str = "http://qdrant:6333"
@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     @computed_field
     @property
     def embedding_model(self) -> str:
-        return f"gemini/{self.openai_embedding_model}"
+        return self.gemini_embedding_model
 
     class Config:
         env_file = ".env"

@@ -91,12 +91,12 @@ async def check_gemini_embeddings(env):
     """Test Gemini Embeddings API."""
     section("2. Gemini (Embeddings)")
 
-    api_key = env.get("OPENAI_API_KEY", "")
-    model = env.get("OPENAI_EMBEDDING_MODEL", "gemini-embedding-001")
+    api_key = env.get("GEMINI_API_KEY", "")
+    model = env.get("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
     provider = env.get("EMBEDDING_PROVIDER", "openai")
 
     if not api_key:
-        fail("OPENAI_API_KEY (Gemini key) is not set")
+        fail("GEMINI_API_KEY is not set")
         return
 
     ok(f"API key present: {api_key[:12]}...{api_key[-4:]}")
@@ -111,8 +111,9 @@ async def check_gemini_embeddings(env):
         import openai
 
         client = openai.AsyncOpenAI(
-            api_key=api_key,
+            api_key="gemini",
             base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+            default_headers={"x-goog-api-key": api_key},
         )
         start = time.time()
         resp = await client.embeddings.create(
@@ -237,8 +238,8 @@ def check_env_config(env):
         ("OPENROUTER_API_KEY", ""),
         ("OPENROUTER_MODEL", "openrouter/free"),
         ("EMBEDDING_PROVIDER", "openai"),
-        ("OPENAI_API_KEY", ""),
-        ("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small"),
+        ("GEMINI_API_KEY", ""),
+        ("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
         ("EMBEDDING_DIM", "768"),
         ("QDRANT_URL", "http://qdrant:6333"),
         ("QDRANT_COLLECTION", "pdf_chunks"),
@@ -257,13 +258,11 @@ def check_env_config(env):
     # Validate provider consistency
     provider = env.get("EMBEDDING_PROVIDER", "openai")
     if provider == "gemini":
-        if "generativelanguage.googleapis.com" not in env.get("OPENAI_API_KEY", ""):
-            # Not a real check, but Gemini keys start with AIza
-            key = env.get("OPENAI_API_KEY", "")
-            if key.startswith("AIza"):
-                ok("Gemini API key format looks valid (starts with AIza)")
-            else:
-                warn(f"Gemini provider selected but API key doesn't look like a Gemini key")
+        key = env.get("GEMINI_API_KEY", "")
+        if key.startswith("AIza") or key.startswith("AQ."):
+            ok("Gemini API key format looks valid")
+        else:
+            warn(f"Gemini provider selected but API key doesn't look like a Gemini key")
 
 
 def check_docker(env):

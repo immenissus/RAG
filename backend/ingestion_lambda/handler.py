@@ -22,8 +22,9 @@ logger = logging.getLogger(__name__)
 s3_client = boto3.client("s3")
 qdrant_client = QdrantClient(url=settings.qdrant_url)
 openai_client = OpenAI(
-    api_key=settings.openai_api_key,
+    api_key="gemini",
     base_url="https://generativelanguage.googleapis.com/v1beta/openai",
+    default_headers={"x-goog-api-key": settings.gemini_api_key},
 )
 engine = create_engine(settings.database_url.replace("+asyncpg", "+psycopg2"))
 
