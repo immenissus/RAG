@@ -87,33 +87,32 @@ async def check_openrouter(env):
         fail(f"Chat completion failed: {type(e).__name__}: {e}")
 
 
-async def check_gemini_embeddings(env):
-    """Test Gemini Embeddings API."""
-    section("2. Gemini (Embeddings)")
+async def check_jina_embeddings(env):
+    """Test Jina Embeddings API."""
+    section("2. Jina (Embeddings)")
 
-    api_key = env.get("GEMINI_API_KEY", "")
-    model = env.get("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001")
+    api_key = env.get("JINA_API_KEY", "")
+    model = env.get("JINA_EMBEDDING_MODEL", "jina-embeddings-v5-text-small")
     provider = env.get("EMBEDDING_PROVIDER", "openai")
 
     if not api_key:
-        fail("GEMINI_API_KEY is not set")
+        fail("JINA_API_KEY is not set")
         return
 
     ok(f"API key present: {api_key[:12]}...{api_key[-4:]}")
     ok(f"Model: {model}")
     ok(f"Provider configured: {provider}")
 
-    if provider != "gemini":
-        warn(f"EMBEDDING_PROVIDER is '{provider}', not 'gemini' — using default OpenAI endpoint")
+    if provider != "jina":
+        warn(f"EMBEDDING_PROVIDER is '{provider}', not 'jina' — using default OpenAI endpoint")
         return
 
     try:
         import openai
 
         client = openai.AsyncOpenAI(
-            api_key="gemini",
-            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
-            default_headers={"x-goog-api-key": api_key},
+            api_key=api_key,
+            base_url="https://api.jina.ai/v1",
         )
         start = time.time()
         resp = await client.embeddings.create(
@@ -238,8 +237,8 @@ def check_env_config(env):
         ("OPENROUTER_API_KEY", ""),
         ("OPENROUTER_MODEL", "openrouter/free"),
         ("EMBEDDING_PROVIDER", "openai"),
-        ("GEMINI_API_KEY", ""),
-        ("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001"),
+        ("JINA_API_KEY", ""),
+        ("JINA_EMBEDDING_MODEL", "jina-embeddings-v5-text-small"),
         ("EMBEDDING_DIM", "768"),
         ("QDRANT_URL", "http://qdrant:6333"),
         ("QDRANT_COLLECTION", "pdf_chunks"),
@@ -257,12 +256,12 @@ def check_env_config(env):
 
     # Validate provider consistency
     provider = env.get("EMBEDDING_PROVIDER", "openai")
-    if provider == "gemini":
-        key = env.get("GEMINI_API_KEY", "")
-        if key.startswith("AIza") or key.startswith("AQ."):
-            ok("Gemini API key format looks valid")
+    if provider == "jina":
+        key = env.get("JINA_API_KEY", "")
+        if key:
+            ok("Jina API key is set")
         else:
-            warn(f"Gemini provider selected but API key doesn't look like a Gemini key")
+            warn("Jina provider selected but JINA_API_KEY is empty")
 
 
 def check_docker(env):
@@ -299,7 +298,7 @@ async def main():
     check_env_config(env)
     check_docker(env)
     await check_qdrant(env)
-    await check_gemini_embeddings(env)
+    await check_jina_embeddings(env)
     await check_openrouter(env)
     await check_backend(env)
 

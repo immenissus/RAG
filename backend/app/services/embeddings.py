@@ -7,18 +7,17 @@ from app.exceptions import EmbeddingError
 
 logger = logging.getLogger(__name__)
 
-_gemini_client: AsyncOpenAI | None = None
+_jina_client: AsyncOpenAI | None = None
 
 
 def _get_client() -> AsyncOpenAI:
-    global _gemini_client
-    if _gemini_client is None:
-        _gemini_client = AsyncOpenAI(
-            api_key="gemini",
-            base_url="https://generativelanguage.googleapis.com/v1beta/openai",
-            default_headers={"x-goog-api-key": settings.gemini_api_key},
+    global _jina_client
+    if _jina_client is None:
+        _jina_client = AsyncOpenAI(
+            api_key=settings.jina_api_key,
+            base_url="https://api.jina.ai/v1",
         )
-    return _gemini_client
+    return _jina_client
 
 
 async def embed_texts(texts: list[str]) -> list[list[float]]:

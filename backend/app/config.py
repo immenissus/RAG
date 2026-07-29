@@ -9,10 +9,10 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     openrouter_model: str = "openai/gpt-4o-mini"
 
-    embedding_provider: str = "gemini"
-    gemini_api_key: str = ""
-    gemini_embedding_model: str = "gemini-embedding-001"
-    embedding_dim: int = 3072
+    embedding_provider: str = "jina"
+    jina_api_key: str = ""
+    jina_embedding_model: str = "jina-embeddings-v5-text-small"
+    embedding_dim: int = 768
 
     qdrant_url: str = "http://qdrant:6333"
     qdrant_api_key: str = ""
@@ -42,7 +42,7 @@ class Settings(BaseSettings):
     @computed_field
     @property
     def embedding_model(self) -> str:
-        return self.gemini_embedding_model
+        return self.jina_embedding_model
 
     class Config:
         env_file = ".env"
